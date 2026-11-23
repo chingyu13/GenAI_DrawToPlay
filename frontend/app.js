@@ -1,5 +1,5 @@
 // ─── CONFIG ─────────────────────────────────────────────
-const DEPLOYED_API_BASE = 'https://dr-9dfd56ca90d448ed9551f88cb5aae645.ecs.ap-southeast-2.on.aws';
+const DEPLOYED_API_BASE = 'https://drawtoplay-api.whitemoss-d94f1287.japaneast.azurecontainerapps.io';
 const API_BASE = /^localhost$|^127\.0\.0\.1$/.test(location.hostname)
   ? 'http://localhost:8080'
   : DEPLOYED_API_BASE;
