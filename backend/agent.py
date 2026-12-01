@@ -2,14 +2,40 @@
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import SystemMessage, HumanMessage, AIMessage
 from dotenv import load_dotenv
-import os, json, time, threading
+import os, json, time, threading, logging
 
 load_dotenv()
+log = logging.getLogger("uvicorn.error")
 
 # gpt-4o required for vision (image input)
 # timeout is generous: the first call sends the drawing image and can legitimately
 # take 20-40s; max_retries bounds retries so a hung upstream fails instead of hanging forever.
-llm = ChatOpenAI(model="gpt-4o", temperature=0.85, timeout=45, max_retries=2)
+# With GEMINI_API_KEY set, any OpenAI failure (quota, IP allowlist, outage) falls back to
+# Gemini, so OpenAI gets no retries of its own.
+_GEMINI_KEY = os.getenv("GEMINI_API_KEY")
+_openai = ChatOpenAI(model="gpt-4o", temperature=0.85, timeout=45, max_retries=0 if _GEMINI_KEY else 2)
+_gemini = None
+if _GEMINI_KEY:
+    from langchain_google_genai import ChatGoogleGenerativeAI
+    _gemini = ChatGoogleGenerativeAI(model=os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+                                     google_api_key=_GEMINI_KEY, temperature=0.85, timeout=45, max_retries=2)
+
+
+class _LLM:
+    """OpenAI first, Gemini on any OpenAI error. Callers read response.content as a string,
+    and Gemini can return a list of content blocks, so it is flattened to text."""
+    def invoke(self, messages):
+        try:
+            response = _openai.invoke(messages)
+        except Exception as e:
+            if _gemini is None:
+                raise
+            log.warning("OpenAI failed (%s: %s); falling back to Gemini", type(e).__name__, e)
+            response = _gemini.invoke(messages)
+        return response if isinstance(response.content, str) else AIMessage(content=response.text)
+
+
+llm = _LLM()
 
 # Store message history per session: { session_id: [HumanMessage, AIMessage, ...] }
 # Endpoints run in Starlette's threadpool (sync def handlers), so these dicts are

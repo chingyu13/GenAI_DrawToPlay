@@ -48,7 +48,7 @@ No login. No Spotify account required for the user.
 | Backend | Python 3.11, FastAPI, LangChain, OpenAI |
 | Music | Spotify Web API (client credentials) |
 | Database | PostgreSQL |
-| Deploy | Netlify (frontend), AWS ECS Express + ECR + RDS (backend) |
+| Deploy | Netlify (frontend), Azure Container Apps + Neon Postgres (backend) |
 
 ---
 
@@ -76,7 +76,7 @@ GenAI_DrawToPlay/
 
 - Python 3.11+
 - Node not required (static frontend)
-- PostgreSQL (local or RDS)
+- PostgreSQL (local or Neon)
 - OpenAI API key
 - Spotify Developer app (Client ID + Secret)
 
@@ -148,7 +148,7 @@ The app uses `http://localhost:8080` as the API when the hostname is `localhost`
 | `DB_PASSWORD` | Yes | Database password |
 | `DB_PORT` | No | Default `5432` |
 | `ALLOWED_ORIGINS` | Prod | Comma-separated frontend URLs for CORS |
-| `TRUST_PROXY` | Prod | Set `true` behind AWS load balancer |
+| `TRUST_PROXY` | Prod | Set `true` behind the Container Apps ingress |
 | `RATE_LIMIT_MAX` | No | Default `60` |
 | `RATE_LIMIT_WINDOW_SEC` | No | Default `60` |
 | `SESSION_LINK_TTL_SEC` | No | Default `7200` |
@@ -171,28 +171,22 @@ The app uses `http://localhost:8080` as the API when the hostname is `localhost`
 
 ## Deployment
 
-### Backend (AWS ECS)
+### Backend (Azure Container Apps)
+
+Scales to zero (Consumption plan). The image goes to GHCR, so there is no registry bill.
 
 ```bash
-# Build & push Docker image to ECR
-bash backend/migrate-to-sydney.sh
-
-# Roll out new image
-aws ecs update-service \
-  --cluster default \
-  --service drawtoplay-backend-9d61 \
-  --region ap-southeast-2 \
-  --force-new-deployment
+cp backend/.env.azure.example backend/.env.azure   # fill in once
+bash backend/deploy-azure.sh                       # first deploy and every redeploy
 ```
 
 Production checklist:
 
-1. Run DB migration on RDS
-2. Set `ALLOWED_ORIGINS` to your frontend URL (e.g. `https://drawtoplay.chingyu.site`)
-3. Set `TRUST_PROXY=true` on the ECS task definition
-4. Confirm `/health` returns 200 after deploy (~7–10 min rollout)
+1. Run `backend/migrations/*.sql` on the Neon database
+2. Set `ALLOWED_ORIGINS` in `backend/.env.azure` (e.g. `https://drawtoplay.chingyu.site`)
+3. Put the API URL the script prints into `DEPLOYED_API_BASE` in `frontend/app.js`
 
-Env vars live in the **ECS task definition**, not in the Docker image.
+Env vars and secrets live on the container app (set by the script), not in the Docker image.
 
 ### Frontend (Netlify)
 
